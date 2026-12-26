@@ -139,7 +139,7 @@ function renderRiver(){
  chips.replaceChildren();
  for(const w of wishes){const sp=spec(w.text);const chip=document.createElement('div');chip.className='wish-chip';chip.dataset.id=w.id;chip.setAttribute('role','listitem');
    const main=document.createElement('button');main.type='button';main.className='chip-main';main.title='再点亮这颗愿望';const dot=document.createElement('i');dot.className='dot';dot.style.setProperty('--c',sp.css);const tx=document.createElement('span');tx.textContent=w.text;main.append(dot,tx);main.addEventListener('click',()=>{launch(w,0);document.body.classList.add('dimmed')});
-   const share=document.createElement('button');share.type='button';share.className='chip-share';share.title='分享这朵烟花';share.setAttribute('aria-label','分享这朵烟花');share.textContent='↗';share.addEventListener('click',()=>shareWish(w));
+   const share=document.createElement('button');share.type='button';share.className='chip-share';share.title='分享这朵烟花';share.setAttribute('aria-label','分享这朵烟花');share.textContent='分享';share.addEventListener('click',()=>shareWish(w));
    const del=document.createElement('button');del.type='button';del.className='chip-del';del.setAttribute('aria-label','删除这个愿望');del.textContent='×';del.addEventListener('click',()=>{if(!confirm('要删除这个愿望吗？删除后不能恢复。'))return;wishes=wishes.filter(x=>x.id!==w.id);save();renderRiver();say('这颗愿望已经收回了。')});
    chip.append(main,share,del);chips.appendChild(chip);
  }
