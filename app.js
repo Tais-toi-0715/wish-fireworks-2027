@@ -1,4 +1,4 @@
-﻿
+
 (()=>{
 'use strict';
 const $=s=>document.querySelector(s);
@@ -17,6 +17,44 @@ const rand=Math.random;
 function hash(s){let h=2166136261>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0}
 function rng(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function spec(text){const seed=hash(text);const r=rng(seed);const pal=PALETTES[Math.floor(r()*PALETTES.length)%PALETTES.length];const shape=Math.floor(r()*SHAPES.length)%SHAPES.length;return{seed,pal,shape,label:pal.name+' · '+SHAPES[shape],css:pal.css}}
+/* ---------- procedural sound: a rising whoosh and a soft bloom, no audio files ---------- */
+let audioCtx=null,master=null,noiseBuf=null,soundOn=true;
+try{soundOn=localStorage.getItem('wishfireworks.sound.v1')!=='0'}catch(e){}
+function ensureAudio(){
+ if(!soundOn)return null;
+ const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
+ if(!audioCtx){
+  audioCtx=new AC();
+  master=audioCtx.createGain();master.gain.value=soundOn?.58:0;
+  const comp=audioCtx.createDynamicsCompressor();comp.threshold.value=-18;comp.knee.value=18;comp.ratio.value=4;comp.attack.value=.008;comp.release.value=.28;
+  master.connect(comp);comp.connect(audioCtx.destination);
+  noiseBuf=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*1.7),audioCtx.sampleRate);
+  const d=noiseBuf.getChannelData(0);let lastN=0;
+  for(let i=0;i<d.length;i++){const w=Math.random()*2-1;d[i]=w*.78+lastN*.22;lastN=d[i]}
+ }
+ if(audioCtx.state==='suspended')audioCtx.resume().catch(()=>{});
+ return audioCtx;
+}
+function playLaunchSound(sp,dur,delay=0){
+ if(!soundOn)return;const ac=ensureAudio();if(!ac||!noiseBuf)return;
+ const t=ac.currentTime+.025+delay/1000,D=dur/1000,h=sp.seed%97;
+ // rising whistle: pitch climbs with the rocket
+ const osc=ac.createOscillator();osc.type='sine';const f0=185+h*1.4,f1=820+(sp.seed%170);
+ osc.frequency.setValueAtTime(f0,t);osc.frequency.exponentialRampToValueAtTime(f1,t+D*.93);
+ const og=ac.createGain();og.gain.setValueAtTime(.0001,t);og.gain.exponentialRampToValueAtTime(.042,t+D*.4);og.gain.exponentialRampToValueAtTime(.075,t+D*.8);og.gain.exponentialRampToValueAtTime(.0001,t+D);
+ osc.connect(og);og.connect(master);osc.start(t);osc.stop(t+D+.05);
+ // airy whoosh: band-passed noise sweeping upward
+ const src=ac.createBufferSource();src.buffer=noiseBuf;
+ const bp=ac.createBiquadFilter();bp.type='bandpass';bp.Q.value=1.05;bp.frequency.setValueAtTime(240+h*2,t);bp.frequency.exponentialRampToValueAtTime(1850+h*4,t+D);
+ const ng=ac.createGain();ng.gain.setValueAtTime(.0001,t);ng.gain.exponentialRampToValueAtTime(.105,t+D*.3);ng.gain.exponentialRampToValueAtTime(.20,t+D*.86);ng.gain.exponentialRampToValueAtTime(.0001,t+D+.09);
+ src.connect(bp);bp.connect(ng);ng.connect(master);src.start(t);src.stop(t+D+.12);
+ // soft, low bloom at the top; deliberately gentle rather than a jump-scare bang
+ const src2=ac.createBufferSource();src2.buffer=noiseBuf;
+ const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.setValueAtTime(1250,t+D);lp.frequency.exponentialRampToValueAtTime(160,t+D+.5);
+ const bg=ac.createGain();bg.gain.setValueAtTime(.0001,t+D);bg.gain.exponentialRampToValueAtTime(.17,t+D+.035);bg.gain.exponentialRampToValueAtTime(.0001,t+D+.62);
+ src2.connect(lp);lp.connect(bg);bg.connect(master);src2.start(t+D);src2.stop(t+D+.68);
+}
+document.addEventListener('pointerdown',()=>{if(soundOn)ensureAudio()},{passive:true});
 function resize(){
  W=innerWidth;H=innerHeight;DPR=Math.min(devicePixelRatio||1,2);canvas.width=Math.floor(W*DPR);canvas.height=Math.floor(H*DPR);ctx.setTransform(DPR,0,0,DPR,0,0);
  const r=rng(10262027);const n=Math.max(100,Math.min(270,Math.floor(W*H/5200)));
@@ -62,6 +100,7 @@ function launch(wish,delay=0){
  const startX=W*(.22+r()*.56),targetX=Math.max(W*.17,Math.min(W*.83,startX+(r()-.5)*W*.17)),targetY=H*(.34+r()*.22),dur=920+r()*420;
  const rocket={x0:startX,x1:targetX,y0:H+12,y1:targetY,t0:performance.now()+delay,dur,sp,text:wish.text,trail:[],exploded:false};
  rockets.push(rocket);
+ playLaunchSound(sp,dur,delay);
  setTimeout(()=>{if(delay===0)showBanner(wish,sp);setActive(wish.id)},delay);
 }
 function setActive(id){document.querySelectorAll('.wish-chip').forEach(c=>c.classList.toggle('active',c.dataset.id===id));setTimeout(()=>document.querySelectorAll('.wish-chip.active').forEach(c=>{if(c.dataset.id===id)c.classList.remove('active')}),2600)}
@@ -84,21 +123,30 @@ resize();addEventListener('resize',resize);requestAnimationFrame(t=>{last=t;fram
 const KEY='wishfireworks.v1', MAX=24;
 let wishes=[];try{const raw=JSON.parse(localStorage.getItem(KEY)||'[]');if(Array.isArray(raw))wishes=raw.filter(w=>w&&typeof w.text==='string'&&w.text.length<=40).slice(0,MAX).map(w=>({id:String(w.id||('w_'+Math.random().toString(36).slice(2))),text:w.text,createdAt:+w.createdAt||Date.now()}))}catch(e){}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(wishes))}catch(e){}}
-const input=$('#wish-input'),count=$('#char-count'),river=$('#star-river'),chips=$('#wish-chips'),riverCount=$('#river-count'),igniteAllBtn=$('#ignite-all'),banner=$('#wish-banner'),bannerText=$('#wish-banner-text'),bannerKind=$('#wish-kind'),toast=$('#toast');
+const input=$('#wish-input'),count=$('#char-count'),river=$('#star-river'),chips=$('#wish-chips'),riverCount=$('#river-count'),igniteAllBtn=$('#ignite-all'),banner=$('#wish-banner'),bannerTag=$('.wish-tag'),bannerText=$('#wish-banner-text'),bannerKind=$('#wish-kind'),toast=$('#toast'),soundBtn=$('#sound-btn'),soundLabel=$('#sound-label'),gift=$('#shared-gift'),giftText=$('#gift-wish-text'),giftKind=$('#gift-kind'),giftPlay=$('#gift-play');
 let toastT=0;function say(t){toast.textContent=t;toast.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>toast.classList.remove('show'),3200)}
+function baseURL(){const u=new URL(location.href);u.search='';u.hash='';return u.href}
+function wishLink(w){const u=new URL(baseURL());u.searchParams.set('wish',w.text);return u.href}
+async function copyURL(url){try{await navigator.clipboard.writeText(url);return true}catch(e){try{const t=document.createElement('textarea');t.value=url;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();return true}catch(err){prompt('复制这个链接：',url);return false}}}
+async function shareWish(w){if(location.protocol==='file:'){say('本地预览不能把专属链接发给别人；上线后可用。');return}if(await copyURL(wishLink(w)))say('这朵烟花的专属链接已复制，发给朋友吧。')}
+function syncSound(){soundBtn.setAttribute('aria-pressed',String(soundOn));soundLabel.textContent=soundOn?'音效 开':'音效 关';soundBtn.title=soundOn?'关闭烟花音效':'开启烟花音效';if(master)master.gain.value=soundOn?.58:0}
+soundBtn.addEventListener('click',()=>{soundOn=!soundOn;try{localStorage.setItem('wishfireworks.sound.v1',soundOn?'1':'0')}catch(e){}if(soundOn){ensureAudio();syncSound();playLaunchSound(spec('升空音效'),760);say('升空音效已开启。')}else{syncSound();say('音效已关闭，烟花照常点亮。')}});
+syncSound();
 function syncCount(){count.textContent=input.value.length+' / 40'}
 input.addEventListener('input',syncCount);syncCount();
 function renderRiver(){
  river.classList.toggle('show',wishes.length>0);riverCount.textContent=wishes.length+' 颗';igniteAllBtn.hidden=wishes.length<2;
  chips.replaceChildren();
  for(const w of wishes){const sp=spec(w.text);const chip=document.createElement('div');chip.className='wish-chip';chip.dataset.id=w.id;chip.setAttribute('role','listitem');
-  const main=document.createElement('button');main.type='button';main.className='chip-main';main.title='再点亮这颗愿望';const dot=document.createElement('i');dot.className='dot';dot.style.setProperty('--c',sp.css);const tx=document.createElement('span');tx.textContent=w.text;main.append(dot,tx);main.addEventListener('click',()=>{launch(w,0);document.body.classList.add('dimmed')});
-  const del=document.createElement('button');del.type='button';del.className='chip-del';del.setAttribute('aria-label','删除这个愿望');del.textContent='×';del.addEventListener('click',()=>{if(!confirm('要删除这个愿望吗？删除后不能恢复。'))return;wishes=wishes.filter(x=>x.id!==w.id);save();renderRiver();say('这颗愿望已经收回了。')});
-  chip.append(main,del);chips.appendChild(chip);
+   const main=document.createElement('button');main.type='button';main.className='chip-main';main.title='再点亮这颗愿望';const dot=document.createElement('i');dot.className='dot';dot.style.setProperty('--c',sp.css);const tx=document.createElement('span');tx.textContent=w.text;main.append(dot,tx);main.addEventListener('click',()=>{launch(w,0);document.body.classList.add('dimmed')});
+   const share=document.createElement('button');share.type='button';share.className='chip-share';share.title='分享这朵烟花';share.setAttribute('aria-label','分享这朵烟花');share.textContent='↗';share.addEventListener('click',()=>shareWish(w));
+   const del=document.createElement('button');del.type='button';del.className='chip-del';del.setAttribute('aria-label','删除这个愿望');del.textContent='×';del.addEventListener('click',()=>{if(!confirm('要删除这个愿望吗？删除后不能恢复。'))return;wishes=wishes.filter(x=>x.id!==w.id);save();renderRiver();say('这颗愿望已经收回了。')});
+   chip.append(main,share,del);chips.appendChild(chip);
  }
 }
 function showBanner(wish,sp){
- bannerText.textContent='「'+wish.text+'」';bannerKind.textContent='你的专属烟花 · '+sp.label;bannerKind.style.setProperty('--kind',sp.css);banner.style.setProperty('--kind',sp.css);
+ bannerTag.textContent=wish.fromShare?'A FIREWORK FROM A FRIEND':'A FIREWORK FOR YOU';
+ bannerText.textContent='「'+wish.text+'」';bannerKind.textContent=(wish.fromShare?'朋友分享的烟花 · ':'你的专属烟花 · ')+sp.label;bannerKind.style.setProperty('--kind',sp.css);banner.style.setProperty('--kind',sp.css);
  banner.classList.remove('show');void banner.offsetWidth;banner.classList.add('show');
  clearTimeout(activeTimer);activeTimer=setTimeout(()=>banner.classList.remove('show'),4900);
  document.body.classList.add('dimmed');
@@ -111,7 +159,7 @@ $('#wish-form').addEventListener('submit',e=>{
  launch(w,0);input.value='';syncCount();input.blur();
 });
 input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#wish-form').requestSubmit()}});
-let seq=false,seqTimers=[];function igniteAll(){if(!wishes.length||seq)return;seq=true;igniteAllBtn.disabled=true;seqTimers.forEach(clearTimeout);seqTimers=[];wishes.forEach((w,i)=>{seqTimers.push(setTimeout(()=>{launch(w,0);setActive(w.id)},i*700))});seqTimers.push(setTimeout(()=>{seq=false;igniteAllBtn.disabled=false},wishes.length*700+2200))}
+let seq=false,seqTimers=[];function igniteAll(){if(!wishes.length||seq)return;seq=true;if(soundOn)ensureAudio();igniteAllBtn.disabled=true;seqTimers.forEach(clearTimeout);seqTimers=[];wishes.forEach((w,i)=>{seqTimers.push(setTimeout(()=>{launch(w,0);setActive(w.id)},i*700))});seqTimers.push(setTimeout(()=>{seq=false;igniteAllBtn.disabled=false},wishes.length*700+2200))}
 igniteAllBtn.addEventListener('click',igniteAll);
 
 /* ---------- countdown & midnight encore ---------- */
@@ -119,7 +167,13 @@ const target=new Date(2027,0,1,0,0,0,0).getTime();let midnight=false;
 function tick(){const ms=target-Date.now(),el=$('#countdown');if(ms<=0){el.innerHTML='<i></i><strong>2027 · 新年快乐</strong>';if(!midnight){midnight=true;setTimeout(()=>{document.body.classList.add('dimmed');if(wishes.length)igniteAll();else{const demo={text:'新年快乐，愿所愿皆成真'};showBanner(demo,spec(demo.text));launch(demo,0)}},650)}return}const s=Math.floor(ms/1000),d=Math.floor(s/86400),h=String(Math.floor(s%86400/3600)).padStart(2,'0'),m=String(Math.floor(s%3600/60)).padStart(2,'0'),sec=String(s%60).padStart(2,'0');el.innerHTML='<i></i><span>距 2027 · <strong>'+d+' 天 '+h+':'+m+':'+sec+'</strong></span>'}
 tick();setInterval(tick,1000);
 
-/* ---------- share link (works once hosted on HTTPS) ---------- */
-$('#share-btn').addEventListener('click',async()=>{if(location.protocol==='file:'){say('现在是本地预览；上线成链接后这里可以一键复制分享。');return}const url=location.href.split('#')[0];try{await navigator.clipboard.writeText(url);say('链接已复制，可以去朋友圈分享了。')}catch(e){try{const t=document.createElement('textarea');t.value=url;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();say('链接已复制，可以去朋友圈分享了。')}catch(err){prompt('复制这个链接：',url)}}});
+/* ---------- share links: page-only link + one-firework link ---------- */
+$('#share-btn').addEventListener('click',async()=>{if(location.protocol==='file:'){say('现在是本地预览；上线成链接后这里可以一键复制分享。');return}if(await copyURL(baseURL()))say('链接已复制，可以去朋友圈分享了。')});
+/* ---------- receiving a friend's firework (the wish is in the URL only; not saved locally) ---------- */
+let sharedWish=null;
+try{
+ const incoming=new URLSearchParams(location.search).get('wish');
+ if(incoming){let text=[...incoming.replace(/\s+/g,' ').trim()].slice(0,40).join('');if(text){const sp=spec(text);sharedWish={id:null,text,fromShare:true};gift.hidden=false;giftText.textContent='「'+text+'」';giftKind.textContent='专属烟花 · '+sp.label;giftKind.style.color=sp.css;giftPlay.addEventListener('click',()=>{launch(sharedWish,0);document.body.classList.add('dimmed');giftPlay.textContent='再点亮一次';});}}
+}catch(e){}
 renderRiver();
 })();
