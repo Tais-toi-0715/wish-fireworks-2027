@@ -25,7 +25,7 @@ function ensureAudio(){
  const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return null;
  if(!audioCtx){
   audioCtx=new AC();
-  master=audioCtx.createGain();master.gain.value=soundOn?.58:0;
+  master=audioCtx.createGain();master.gain.value=soundOn?.72:0;
   const comp=audioCtx.createDynamicsCompressor();comp.threshold.value=-18;comp.knee.value=18;comp.ratio.value=4;comp.attack.value=.008;comp.release.value=.28;
   master.connect(comp);comp.connect(audioCtx.destination);
   noiseBuf=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*1.7),audioCtx.sampleRate);
@@ -41,17 +41,17 @@ function playLaunchSound(sp,dur,delay=0){
  // rising whistle: pitch climbs with the rocket
  const osc=ac.createOscillator();osc.type='sine';const f0=185+h*1.4,f1=820+(sp.seed%170);
  osc.frequency.setValueAtTime(f0,t);osc.frequency.exponentialRampToValueAtTime(f1,t+D*.93);
- const og=ac.createGain();og.gain.setValueAtTime(.0001,t);og.gain.exponentialRampToValueAtTime(.042,t+D*.4);og.gain.exponentialRampToValueAtTime(.075,t+D*.8);og.gain.exponentialRampToValueAtTime(.0001,t+D);
+ const og=ac.createGain();og.gain.setValueAtTime(.0001,t);og.gain.exponentialRampToValueAtTime(.055,t+D*.4);og.gain.exponentialRampToValueAtTime(.09,t+D*.8);og.gain.exponentialRampToValueAtTime(.0001,t+D);
  osc.connect(og);og.connect(master);osc.start(t);osc.stop(t+D+.05);
  // airy whoosh: band-passed noise sweeping upward
  const src=ac.createBufferSource();src.buffer=noiseBuf;
  const bp=ac.createBiquadFilter();bp.type='bandpass';bp.Q.value=1.05;bp.frequency.setValueAtTime(240+h*2,t);bp.frequency.exponentialRampToValueAtTime(1850+h*4,t+D);
- const ng=ac.createGain();ng.gain.setValueAtTime(.0001,t);ng.gain.exponentialRampToValueAtTime(.105,t+D*.3);ng.gain.exponentialRampToValueAtTime(.20,t+D*.86);ng.gain.exponentialRampToValueAtTime(.0001,t+D+.09);
+ const ng=ac.createGain();ng.gain.setValueAtTime(.0001,t);ng.gain.exponentialRampToValueAtTime(.14,t+D*.3);ng.gain.exponentialRampToValueAtTime(.30,t+D*.86);ng.gain.exponentialRampToValueAtTime(.0001,t+D+.09);
  src.connect(bp);bp.connect(ng);ng.connect(master);src.start(t);src.stop(t+D+.12);
  // soft, low bloom at the top; deliberately gentle rather than a jump-scare bang
  const src2=ac.createBufferSource();src2.buffer=noiseBuf;
  const lp=ac.createBiquadFilter();lp.type='lowpass';lp.frequency.setValueAtTime(1250,t+D);lp.frequency.exponentialRampToValueAtTime(160,t+D+.5);
- const bg=ac.createGain();bg.gain.setValueAtTime(.0001,t+D);bg.gain.exponentialRampToValueAtTime(.17,t+D+.035);bg.gain.exponentialRampToValueAtTime(.0001,t+D+.62);
+ const bg=ac.createGain();bg.gain.setValueAtTime(.0001,t+D);bg.gain.exponentialRampToValueAtTime(.23,t+D+.035);bg.gain.exponentialRampToValueAtTime(.0001,t+D+.62);
  src2.connect(lp);lp.connect(bg);bg.connect(master);src2.start(t+D);src2.stop(t+D+.68);
 }
 document.addEventListener('pointerdown',()=>{if(soundOn)ensureAudio()},{passive:true});
@@ -129,7 +129,7 @@ function baseURL(){const u=new URL(location.href);u.search='';u.hash='';return u
 function wishLink(w){const u=new URL(baseURL());u.searchParams.set('wish',w.text);return u.href}
 async function copyURL(url){try{await navigator.clipboard.writeText(url);return true}catch(e){try{const t=document.createElement('textarea');t.value=url;t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();return true}catch(err){prompt('复制这个链接：',url);return false}}}
 async function shareWish(w){if(location.protocol==='file:'){say('本地预览不能把专属链接发给别人；上线后可用。');return}if(await copyURL(wishLink(w)))say('这朵烟花的专属链接已复制，发给朋友吧。')}
-function syncSound(){soundBtn.setAttribute('aria-pressed',String(soundOn));soundLabel.textContent=soundOn?'音效 开':'音效 关';soundBtn.title=soundOn?'关闭烟花音效':'开启烟花音效';if(master)master.gain.value=soundOn?.58:0}
+function syncSound(){soundBtn.setAttribute('aria-pressed',String(soundOn));soundLabel.textContent=soundOn?'音效 开':'音效 关';soundBtn.title=soundOn?'关闭烟花音效':'开启烟花音效';if(master)master.gain.value=soundOn?.72:0}
 soundBtn.addEventListener('click',()=>{soundOn=!soundOn;try{localStorage.setItem('wishfireworks.sound.v1',soundOn?'1':'0')}catch(e){}if(soundOn){ensureAudio();syncSound();playLaunchSound(spec('升空音效'),760);say('升空音效已开启。')}else{syncSound();say('音效已关闭，烟花照常点亮。')}});
 syncSound();
 function syncCount(){count.textContent=input.value.length+' / 40'}
